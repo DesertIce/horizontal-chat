@@ -65,6 +65,12 @@ function CreateElement(document, tagName) {
 		set textContent(text) {
 			this.replaceChildren(...(text === "" ? [] : [String(text)]));
 		},
+		get innerText() {
+			return this.textContent;
+		},
+		set innerText(text) {
+			this.textContent = text;
+		},
 		appendChild(child) {
 			this.childNodes.push(Adopt(this, child));
 			return child;

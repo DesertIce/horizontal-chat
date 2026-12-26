@@ -14,7 +14,8 @@ const renderingScript = fs.readFileSync(path.join(root, "twitch-message.js"), "u
 const payload = '<img src=x onerror="alert(1)">';
 const escapedPayload = '&lt;img src=x onerror="alert(1)"&gt;';
 
-function LoadOverlay() {
+function LoadOverlay(search = "") {
+	const handlers = new Map();
 	const document = CreateDocument();
 	const alertBox = document.createElement("div");
 	const alertBoxContent = document.createElement("div");
@@ -34,17 +35,20 @@ function LoadOverlay() {
 		document,
 		setTimeout: (callback) => callback(),
 		StreamerbotClient: class {
-			on() {}
+			on(event, handler) {
+				handlers.set(event, handler);
+			}
 		},
 		URLSearchParams,
-		window: { location: { search: "" } },
+		window: { location: { search } },
 	};
 	context.globalThis = context;
 	vm.createContext(context);
 	vm.runInContext(renderingScript, context);
 	vm.runInContext(overlayScript, context);
 
-	return { context, alertBoxContent };
+	const emit = (event, data) => handlers.get(event)({ data });
+	return { context, alertBoxContent, emit };
 }
 
 test("overlay scripts never render through innerHTML", () => {
@@ -72,6 +76,87 @@ for (const [handler, data, expected] of donationAlerts) {
 		assert.equal(SerializeChildren(alertBoxContent), expected);
 	});
 }
+
+const registeredAlerts = [
+	["YouTube.GiftMembershipReceived", "showYouTubeMemberships",
+		{ gifter: { name: payload }, user: { name: "viewer" }, tier: "Gold" },
+		`🎁 ${escapedPayload} gifted a membership to viewer (Gold)!`],
+	["Fourthwall.GiftDrawStarted", "showFourthwallAlerts",
+		{ offer: { name: payload }, durationSeconds: 30 },
+		`🎁 ${escapedPayload} Giveaway! • Type !join in the next 30 seconds for your chance to win!`],
+	["Fourthwall.SubscriptionPurchased", "showFourthwallAlerts",
+		{ nickname: payload, currency: "EUR", amount: 5 },
+		`${escapedPayload} subscribed EUR 5`],
+];
+
+for (const [event, setting, data, expected] of registeredAlerts) {
+	test(`${event} renders the event data as text`, () => {
+		const { emit, alertBoxContent } = LoadOverlay();
+
+		emit(event, data);
+
+		assert.equal(SerializeChildren(alertBoxContent), expected);
+	});
+
+	test(`${event} stays hidden when ${setting} is disabled`, () => {
+		const { emit, alertBoxContent } = LoadOverlay(`?${setting}=false`);
+
+		emit(event, data);
+
+		assert.equal(SerializeChildren(alertBoxContent), "");
+	});
+}
+
+test("Fourthwall.SubscriptionPurchased keeps the dollar sign for USD", () => {
+	const { emit, alertBoxContent } = LoadOverlay();
+
+	emit("Fourthwall.SubscriptionPurchased", { nickname: payload, currency: "USD", amount: 5 });
+
+	assert.equal(SerializeChildren(alertBoxContent), `${escapedPayload} subscribed $5`);
+});
+
+function RenderYouTubeMessage(search) {
+	const { context, emit } = LoadOverlay(`?showAvatar=false&${search}`);
+	const { document } = context;
+	const fields = {
+		"#username": document.createElement("span"),
+		"#platform": document.createElement("span"),
+		"#message": document.createElement("span"),
+	};
+	const instance = { querySelector: (selector) => fields[selector] };
+	const messageTemplate = { content: { cloneNode: () => instance } };
+	const messageList = { children: [] };
+	document.getElementById = (id) => ({ messageTemplate, messageList })[id];
+	context.AddMessageItem = (item) => messageList.children.push(item);
+	vm.runInContext("Math.random = () => 0.5", context);
+
+	emit("YouTube.Message", {
+		eventId: "event",
+		user: { id: "user", name: "viewer" },
+		message: "Hello <3 :)",
+		emotes: [{ name: ":)", imageUrl: "smile.png" }],
+	});
+
+	return messageList.children[0];
+}
+
+for (const [search, expected] of [
+	["showMessage=false&furryMode=true", ""],
+	["showMessage=false&furryMode=false", ""],
+	["showMessage=true&furryMode=true", 'hewwo &lt;3 <img src="smile.png" class="emote">'],
+	["showMessage=true&furryMode=false", 'Hello &lt;3 <img src="smile.png" class="emote">'],
+]) {
+	test(`YouTube.Message keeps the username and respects ${search}`, () => {
+		const item = RenderYouTubeMessage(search);
+
+		assert.equal(item.querySelector("#username").innerText, "viewer");
+		assert.equal(SerializeChildren(item.querySelector("#message")), expected);
+	});
+}
+
+test("YouTube.Message stays hidden when showYouTubeMessages is disabled", () => {
+	assert.equal(RenderYouTubeMessage("showYouTubeMessages=false&furryMode=true"), undefined);
+});
 
 test("channel point redemptions render the reward title as text beside the icon", () => {
 	const { context, alertBoxContent } = LoadOverlay();
