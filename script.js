@@ -185,7 +185,7 @@ client.on('YouTube.NewSponsor', (response) => {
 
 client.on('YouTube.GiftMembershipReceived', (response) => {
 	console.debug(response.data);
-	YouTubeGiftMembershipReceived();
+	YouTubeGiftMembershipReceived(response.data);
 })
 
 client.on('Streamlabs.Donation', (response) => {
@@ -614,12 +614,8 @@ function YouTubeMessage(data) {
 	}
 
 	if (showMessage) {
-		messageDiv.innerText = data.message;
+		messageDiv.innerText = furryMode ? TranslateToFurry(data.message) : data.message;
 	}
-
-	// Set furry mode
-	if (furryMode)
-		messageDiv.innerText = TranslateToFurry(data.message);
 
 	// Render platform
 	if (showPlatform) {
@@ -912,7 +908,7 @@ function FourthwallSubscriptionPurchased(data) {
 	if (currency == "USD")
 		message = `${user} subscribed $${amount}`;
 	else
-		message = `${user} donsubscribedated ${currency} ${amount}`;
+		message = `${user} subscribed ${currency} ${amount}`;
 
 	ShowAlert(message, 'fourthwall');
 }
@@ -955,11 +951,7 @@ function FourthwallGiftDrawStarted(data) {
 	const durationSeconds = data.durationSeconds;
 	const itemName = data.offer.name;
 
-	let message = "";
-	message += `${user} gifted`;
-
-	// If the user ordered more than one item, write how many items they ordered
-	message += `🎁 ${itemName} Giveaway! • Type !join in the next ${durationSeconds} seconds for your chance to win!`;
+	const message = `🎁 ${itemName} Giveaway! • Type !join in the next ${durationSeconds} seconds for your chance to win!`;
 
 	ShowAlert(message, 'fourthwall');
 }
