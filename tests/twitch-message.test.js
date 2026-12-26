@@ -27,6 +27,52 @@ test("loads Twitch message rendering before the overlay", () => {
 	assert.match(overlayScript, /const user = data\.anonymous \? null : data\.user;/);
 });
 
+for (const [query, enabled] of [["", false], ["showPronouns=false", false], ["showPronouns=true", true]]) {
+	test(`Twitch chat respects ${query || "the default hidden pronouns setting"} for lookups and rendering`, async () => {
+		const document = CreateDocument();
+		document.body = { style: {} };
+		document.documentElement = { style: { setProperty() {} } };
+		const fields = {};
+		const instance = {
+			querySelector(selector) {
+				return fields[selector] ??= document.createElement("span");
+			},
+		};
+		const elements = {
+			messageTemplate: { content: { cloneNode: () => instance } },
+			messageList: { children: [] },
+		};
+		document.getElementById = (id) => elements[id];
+
+		const lookups = [];
+		const context = vm.createContext({
+			document,
+			URLSearchParams,
+			window: { location: { search: `?showAvatar=false&${query}` } },
+			StreamerbotClient: class { on() {} },
+			TwitchMessageRendering: LoadRendering(),
+			HorizontalChatFlags: { async RenderFlag() {} },
+			BetterPronounsJS: {
+				async GetPronouns(username) {
+					lookups.push(username);
+					return "they/them";
+				},
+			},
+		});
+		vm.runInContext(overlayScript, context);
+		let rendered;
+		context.AddMessageItem = (node) => { rendered = node; };
+
+		await context.TwitchChatMessage({ user: { login: "viewer", name: "Viewer", id: "1" }, text: "hello" });
+
+		assert.deepEqual(lookups, enabled ? ["viewer"] : []);
+		assert.equal(rendered.querySelector("#message").innerText, "hello");
+		const pronouns = rendered.querySelector("#pronouns");
+		assert.equal(pronouns.classList.contains("pronouns"), enabled);
+		assert.equal(pronouns.innerText ?? "", enabled ? "they/them" : "");
+	});
+}
+
 test("renders every field in a Streamer.bot cheer message part", () => {
 	const document = CreateDocument();
 	const container = document.createElement("span");

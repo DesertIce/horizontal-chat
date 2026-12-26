@@ -320,8 +320,8 @@ async function TwitchChatMessage(data) {
 	}
 
 	// Set pronouns
-	const pronouns = user ? await BetterPronounsJS.GetPronouns(username, client) : null;
-	if (pronouns && showPronouns) {
+	const pronouns = user && showPronouns ? await BetterPronounsJS.GetPronouns(username, client) : null;
+	if (pronouns) {
 		pronounsDiv.classList.add("pronouns");
 		pronounsDiv.innerText = pronouns;
 	}
